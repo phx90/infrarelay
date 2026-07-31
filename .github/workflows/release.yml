@@ -24,7 +24,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
       - uses: docker/build-push-action@ca877d9245402d1537745e0e356eab47c3520991
         with: { context: ., push: true, tags: "${{ steps.meta.outputs.tags }}", labels: "${{ steps.meta.outputs.labels }}", provenance: true, sbom: true, cache-from: type=gha, cache-to: "type=gha,mode=max" }
-      - uses: aquasecurity/trivy-action@18f2510ee396bbf400402947b394f2ff98c8b87f
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with: { image-ref: "ghcr.io/${{ github.repository }}:sha-${{ github.sha }}", severity: HIGH,CRITICAL, exit-code: "1", ignore-unfixed: true }
   gitops-development:
     if: github.ref == 'refs/heads/main'
