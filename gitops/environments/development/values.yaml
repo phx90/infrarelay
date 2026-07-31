@@ -1,0 +1,1 @@
+image: { repository: ghcr.io/phx90/infrarelay, tag: "0.1.0" }

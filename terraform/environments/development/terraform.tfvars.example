@@ -1,0 +1,4 @@
+enable_cloud_resources = false
+confirmation            = ""
+aws_region              = "us-east-1"
+environment             = "development"

@@ -1,0 +1,34 @@
+{{- if .Values.postgresql.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: postgres }
+spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: {{ .Values.postgresql.storage }} } } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 999, fsGroup: 999 }
+      containers:
+        - name: postgres
+          image: {{ .Values.postgresql.image }}
+          env:
+            - { name: POSTGRES_DB, value: {{ .Values.postgresql.database }} }
+            - { name: POSTGRES_USER, value: {{ .Values.postgresql.user }} }
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: {{ .Values.secret.existingSecret }}, key: POSTGRES_PASSWORD } } }
+          ports: [{ name: postgres, containerPort: 5432 }]
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+          readinessProbe: { exec: { command: [pg_isready, -U, {{ .Values.postgresql.user }}] }, periodSeconds: 5 }
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+      volumes: [{ name: data, persistentVolumeClaim: { claimName: postgres } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres }
+spec: { selector: { app: postgres }, ports: [{ name: postgres, port: 5432 }] }
+{{- end }}

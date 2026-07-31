@@ -1,0 +1,4 @@
+replicaCount: 1
+image: { repository: infrarelay-api, tag: local, pullPolicy: IfNotPresent }
+autoscaling: { enabled: false }
+podDisruptionBudget: { enabled: false }

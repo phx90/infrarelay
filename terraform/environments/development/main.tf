@@ -1,0 +1,6 @@
+provider "aws" { region = var.aws_region; default_tags { tags = { Project = "InfraRelay", Environment = var.environment, ManagedBy = "Terraform" } } }
+locals { enabled = var.enable_cloud_resources && var.confirmation == "CREATE-INFRARELAY"; tags = { Project = "InfraRelay", Environment = var.environment, ManagedBy = "Terraform" } }
+module "network" { count = local.enabled ? 1 : 0; source = "../../modules/network"; name = "infrarelay-${var.environment}"; vpc_cidr = var.vpc_cidr; availability_zones = ["${var.aws_region}a", "${var.aws_region}b"]; tags = local.tags }
+module "cluster" { count = local.enabled ? 1 : 0; source = "../../modules/cluster"; name = "infrarelay-${var.environment}"; subnet_ids = module.network[0].private_subnet_ids; node_instance_types = var.node_instance_types; tags = local.tags }
+module "registry" { count = local.enabled ? 1 : 0; source = "../../modules/registry"; name = "infrarelay"; tags = local.tags }
+module "database" { count = local.enabled ? 1 : 0; source = "../../modules/database"; name = "infrarelay-${var.environment}"; vpc_id = module.network[0].vpc_id; subnet_ids = module.network[0].private_subnet_ids; allowed_security_group_id = module.cluster[0].cluster_security_group_id; deletion_protection = var.environment == "production"; tags = local.tags }

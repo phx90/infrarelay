@@ -1,0 +1,16 @@
+replicaCount: 2
+image: { repository: ghcr.io/phx90/infrarelay, tag: "0.1.0", pullPolicy: IfNotPresent }
+service: { port: 80, targetPort: 3000 }
+ingress: { enabled: true, className: nginx, host: infrarelay.local, tls: [] }
+env: { NODE_ENV: production, PORT: "3000", DATABASE_HOST: postgres, DATABASE_PORT: "5432", DATABASE_NAME: infrarelay, DATABASE_USER: infrarelay, DATABASE_SSL: "false" }
+secret: { existingSecret: infrarelay-secrets }
+resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
+probes:
+  startup: { path: /health, failureThreshold: 30, periodSeconds: 2 }
+  liveness: { path: /health, periodSeconds: 10 }
+  readiness: { path: /ready, periodSeconds: 5 }
+postgresql: { enabled: true, image: postgres:16.6-alpine3.20, storage: 2Gi, user: infrarelay, database: infrarelay }
+observability: { prometheusScrape: true }
+podDisruptionBudget: { enabled: true, minAvailable: 1 }
+networkPolicy: { enabled: true }

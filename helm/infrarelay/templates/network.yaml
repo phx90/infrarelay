@@ -1,0 +1,23 @@
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: {{ include "infrarelay.name" . }} }
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- with .Values.ingress.tls }}
+  tls: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules: [{ host: {{ .Values.ingress.host }}, http: { paths: [{ path: /, pathType: Prefix, backend: { service: { name: {{ include "infrarelay.name" . }}, port: { name: http } } } }] } }]
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: {{ include "infrarelay.name" . }} }
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: infrarelay } }
+  policyTypes: [Ingress, Egress]
+  ingress: [{ ports: [{ port: {{ .Values.service.targetPort }} }] }]
+  egress:
+    - ports: [{ port: 5432 }, { port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+{{- end }}

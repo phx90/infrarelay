@@ -1,0 +1,28 @@
+groups:
+  - name: infrarelay
+    rules:
+      - alert: ApiUnavailable
+        expr: up{job="infrarelay-api"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "InfraRelay API is unavailable" }
+      - alert: HighErrorRate
+        expr: sum(rate(infrarelay_http_request_duration_seconds_count{status_code=~"5.."}[5m])) / clamp_min(sum(rate(infrarelay_http_request_duration_seconds_count[5m])), 1) > 0.05
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "API error rate exceeds 5%" }
+      - alert: HighLatency
+        expr: histogram_quantile(0.95, sum by (le) (rate(infrarelay_http_request_duration_seconds_bucket[5m]))) > 1
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "p95 latency exceeds one second" }
+      - alert: HighProcessMemory
+        expr: infrarelay_process_resident_memory_bytes > 536870912
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "API resident memory exceeds 512 MiB" }
+      - alert: HighProcessCpu
+        expr: rate(infrarelay_process_cpu_seconds_total[5m]) > 0.8
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "API CPU usage is high" }

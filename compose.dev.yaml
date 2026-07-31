@@ -1,0 +1,11 @@
+services:
+  api:
+    build:
+      target: development
+    environment:
+      NODE_ENV: development
+    volumes:
+      - ./app/src:/workspace/app/src:ro
+      - ./app/test:/workspace/app/test:ro
+  postgres:
+    ports: ["5432:5432"]

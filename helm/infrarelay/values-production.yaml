@@ -1,0 +1,5 @@
+replicaCount: 3
+image: { pullPolicy: IfNotPresent }
+ingress: { enabled: true, className: nginx, host: infrarelay.example.com, tls: [{ secretName: infrarelay-tls, hosts: [infrarelay.example.com] }] }
+resources: { requests: { cpu: 250m, memory: 256Mi }, limits: { cpu: "1", memory: 1Gi } }
+postgresql: { enabled: false }

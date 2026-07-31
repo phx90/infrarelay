@@ -1,0 +1,143 @@
+apiVersion: v1
+kind: Namespace
+metadata: { name: infrarelay }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: infrarelay, namespace: infrarelay }
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: infrarelay, namespace: infrarelay }
+data:
+  NODE_ENV: production
+  PORT: "3000"
+  DATABASE_HOST: postgres
+  DATABASE_PORT: "5432"
+  DATABASE_NAME: infrarelay
+  DATABASE_USER: infrarelay
+  DATABASE_SSL: "false"
+---
+apiVersion: v1
+kind: Secret
+metadata: { name: infrarelay, namespace: infrarelay }
+type: Opaque
+stringData:
+  DATABASE_PASSWORD: replace-before-deploy
+  POSTGRES_PASSWORD: replace-before-deploy
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: postgres, namespace: infrarelay }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 2Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres, namespace: infrarelay }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 999, fsGroup: 999 }
+      containers:
+        - name: postgres
+          image: postgres:16.6-alpine3.20
+          ports: [{ name: postgres, containerPort: 5432 }]
+          env:
+            - { name: POSTGRES_DB, value: infrarelay }
+            - { name: POSTGRES_USER, value: infrarelay }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: infrarelay, key: POSTGRES_PASSWORD } }
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          readinessProbe: { exec: { command: [pg_isready, -U, infrarelay] }, initialDelaySeconds: 5, periodSeconds: 5 }
+      volumes: [{ name: data, persistentVolumeClaim: { claimName: postgres } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres, namespace: infrarelay }
+spec: { selector: { app: postgres }, ports: [{ name: postgres, port: 5432 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: infrarelay, namespace: infrarelay }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: { app: infrarelay } }
+  template:
+    metadata: { labels: { app: infrarelay } }
+    spec:
+      serviceAccountName: infrarelay
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm: { labelSelector: { matchLabels: { app: infrarelay } }, topologyKey: kubernetes.io/hostname }
+      containers:
+        - name: api
+          image: infrarelay-api:local
+          imagePullPolicy: IfNotPresent
+          ports: [{ name: http, containerPort: 3000 }]
+          envFrom: [{ configMapRef: { name: infrarelay } }]
+          env: [{ name: DATABASE_PASSWORD, valueFrom: { secretKeyRef: { name: infrarelay, key: DATABASE_PASSWORD } } }]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources: { requests: { cpu: 100m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
+          startupProbe: { httpGet: { path: /health, port: http }, failureThreshold: 30, periodSeconds: 2 }
+          livenessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10 }
+          readinessProbe: { httpGet: { path: /ready, port: http }, periodSeconds: 5 }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: infrarelay, namespace: infrarelay }
+spec: { selector: { app: infrarelay }, ports: [{ name: http, port: 80, targetPort: http }] }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: infrarelay, namespace: infrarelay }
+spec:
+  ingressClassName: nginx
+  rules: [{ host: infrarelay.local, http: { paths: [{ path: /, pathType: Prefix, backend: { service: { name: infrarelay, port: { name: http } } } }] } }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: infrarelay, namespace: infrarelay }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: infrarelay }
+  minReplicas: 2
+  maxReplicas: 6
+  behavior: { scaleDown: { stabilizationWindowSeconds: 300 } }
+  metrics: [{ type: Resource, resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } } }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: infrarelay, namespace: infrarelay }
+spec: { minAvailable: 1, selector: { matchLabels: { app: infrarelay } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny, namespace: infrarelay }
+spec: { podSelector: {}, policyTypes: [Ingress, Egress] }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-api, namespace: infrarelay }
+spec:
+  podSelector: { matchLabels: { app: infrarelay } }
+  policyTypes: [Ingress, Egress]
+  ingress: [{ ports: [{ port: 3000 }] }]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: postgres } } }]
+      ports: [{ port: 5432 }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]

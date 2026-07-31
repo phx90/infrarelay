@@ -1,0 +1,2 @@
+Create the referenced secret before installation:
+kubectl create secret generic {{ .Values.secret.existingSecret }} --from-literal=DATABASE_PASSWORD='<value>' --from-literal=POSTGRES_PASSWORD='<value>'

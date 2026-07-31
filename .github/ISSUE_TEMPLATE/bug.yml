@@ -1,0 +1,11 @@
+name: Bug report
+description: Report a reproducible problem
+body:
+  - type: textarea
+    attributes: { label: Description }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: Reproduction steps }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Version }

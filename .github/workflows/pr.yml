@@ -1,0 +1,54 @@
+name: Pull request validation
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency: { group: "pr-${{ github.event.pull_request.number }}", cancel-in-progress: true }
+jobs:
+  application:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16.6-alpine3.20
+        env: { POSTGRES_DB: infrarelay, POSTGRES_USER: infrarelay, POSTGRES_PASSWORD: test-only }
+        options: >-
+          --health-cmd "pg_isready -U infrarelay" --health-interval 5s --health-timeout 3s --health-retries 10
+    env: { NODE_ENV: test, DATABASE_HOST: localhost, DATABASE_PORT: 5432, DATABASE_NAME: infrarelay, DATABASE_USER: infrarelay, DATABASE_PASSWORD: test-only, DATABASE_SSL: "false" }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@1e60f620b9541d5213de02b3c2c7a4d5643e756
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci
+        working-directory: app
+      - run: npm run lint && npm run format:check && npm run test:cov && npm run build
+        working-directory: app
+      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        with: { name: coverage, path: app/coverage, retention-days: 7 }
+  infrastructure:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112
+        with: { version: v3.16.3 }
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with: { terraform_version: 1.10.3 }
+      - run: helm lint helm/infrarelay -f helm/infrarelay/values-development.yaml
+      - run: helm template infrarelay helm/infrarelay -f helm/infrarelay/values-development.yaml > /tmp/rendered.yaml
+      - run: terraform fmt -check -recursive terraform && terraform -chdir=terraform/environments/development init -backend=false && terraform -chdir=terraform/environments/development validate
+      - run: docker compose -f compose.yaml -f compose.observability.yaml config --quiet
+      - run: docker build --check . && docker build -t infrarelay-api:${{ github.sha }} .
+  security:
+    runs-on: ubuntu-24.04
+    permissions: { contents: read, security-events: write }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: gitleaks/gitleaks-action@cb7149a9b571058f0e0c2e36933027e0d55c8b1e
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+      - uses: aquasecurity/trivy-action@18f2510ee396bbf400402947b394f2ff98c8b87f
+        with: { scan-type: fs, scan-ref: ., severity: HIGH,CRITICAL, exit-code: "1", ignore-unfixed: true }
+  dependency-review:
+    runs-on: ubuntu-24.04
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/dependency-review-action@0c1555a1e8d3e4ba25793a9ee9e2ee7136c3f2b0

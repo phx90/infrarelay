@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: InfraRelay
+    folder: InfraRelay
+    type: file
+    options: { path: /var/lib/grafana/dashboards }
