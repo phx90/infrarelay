@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM node:22.12.0-alpine3.21 AS dependencies
+FROM node:25.2.1-alpine3.21 AS dependencies
 WORKDIR /workspace/app
 COPY app/package*.json ./
 RUN --mount=type=cache,target=/root/.npm npm install --ignore-scripts
@@ -14,7 +14,7 @@ FROM dependencies AS build
 COPY app/ ./
 RUN npm run build && npm prune --omit=dev
 
-FROM node:22.12.0-alpine3.21 AS production
+FROM node:25.2.1-alpine3.21 AS production
 ENV NODE_ENV=production PORT=3000
 WORKDIR /app
 RUN apk add --no-cache tini && chown node:node /app
